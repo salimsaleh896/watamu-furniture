@@ -73,6 +73,7 @@
                 <img src="{{ asset('logob/logo2.png') }}" alt="Logo" class="h-12 w-auto">
                 <span class="text-xl font-black text-teal-700 uppercase hidden sm:block">Watamu Rattan Furniture</span>
             </a>
+
             <div class="hidden md:flex items-center gap-6">
                 <a href="/" class="text-[10px] font-black uppercase tracking-widest hover:text-teal-600">Home</a>
                 <a href="#collection" class="text-[10px] font-black uppercase tracking-widest hover:text-teal-600">Shop</a>
@@ -80,7 +81,22 @@
                 <a href="#about" class="text-[10px] font-black uppercase tracking-widest hover:text-teal-600">About</a>
                 <a href="#faqs" class="text-[10px] font-black uppercase tracking-widest hover:text-teal-600">FAQs</a>
             </div>
-            <a href="/login" class="px-4 py-2 bg-stone-100 text-gray-700 rounded-lg text-[10px] font-black uppercase hover:bg-teal-50">My Account</a>
+
+            <div class="flex items-center gap-4">
+                {{-- Basket Icon --}}
+                <a href="{{ route('cart.index') }}" class="relative p-2 bg-stone-100 rounded-lg hover:bg-teal-50 transition group">
+                    <svg class="w-5 h-5 text-gray-700 group-hover:text-teal-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"></path>
+                    </svg>
+                    @if(session('cart') && count(session('cart')) > 0)
+                    <span class="absolute -top-1 -right-1 bg-red-500 text-white text-[9px] font-black w-4 h-4 flex items-center justify-center rounded-full shadow-sm">
+                        {{ count(session('cart')) }}
+                    </span>
+                    @endif
+                </a>
+
+                <a href="/login" class="px-4 py-2 bg-stone-100 text-gray-700 rounded-lg text-[10px] font-black uppercase hover:bg-teal-50">My Account</a>
+            </div>
         </div>
     </nav>
 
