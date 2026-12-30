@@ -3,8 +3,10 @@
         <div class="flex justify-between h-16">
             <div class="flex">
                 <div class="shrink-0 flex items-center">
-                    <a href="{{ route('dashboard') }}">
-                        <x-application-logo class="block h-9 w-auto fill-current text-gray-800" />
+                    <a href="{{ route('dashboard') }}" class="flex items-center gap-2">
+                        <img src="{{ asset('logob/logo2.png') }}"
+                            alt="Watamu Rattan Logo"
+                            class="h-10 w-10 rounded-lg object-contain bg-[#f8f3e8] p-0.5 border border-stone-200">
                     </a>
                 </div>
 
@@ -12,6 +14,16 @@
                     <x-nav-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
                         {{ __('Dashboard') }}
                     </x-nav-link>
+
+                    <x-nav-link :href="route('welcome')" :active="request()->routeIs('welcome')">
+                        {{ __('View Site') }}
+                    </x-nav-link>
+
+                    @if(strtolower(trim(Auth::user()->email)) === 'salimsaleh896@gmail.com' || Auth::id() === 1)
+                    <x-nav-link :href="route('admin.users')" :active="request()->routeIs('admin.users')">
+                        {{ __('Manage Users') }}
+                    </x-nav-link>
+                    @endif
                 </div>
             </div>
 
@@ -19,7 +31,6 @@
                 <x-dropdown align="right" width="48">
                     <x-slot name="trigger">
                         <button class="inline-flex items-center min-w-[150px] px-4 py-2 border border-gray-300 text-sm leading-4 font-medium rounded-md text-gray-700 bg-white hover:text-gray-900 focus:outline-none transition ease-in-out duration-150 shadow-sm">
-
                             <div class="flex items-center whitespace-nowrap">
                                 <span class="font-bold">{{ Auth::user()->name }}</span>
 
@@ -69,6 +80,16 @@
             <x-responsive-nav-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
                 {{ __('Dashboard') }}
             </x-responsive-nav-link>
+
+            <x-responsive-nav-link :href="route('welcome')" :active="request()->routeIs('welcome')">
+                {{ __('View Site') }}
+            </x-responsive-nav-link>
+
+            @if(strtolower(trim(Auth::user()->email)) === 'salimsaleh896@gmail.com' || Auth::id() === 1)
+            <x-responsive-nav-link :href="route('admin.users')" :active="request()->routeIs('admin.users')">
+                {{ __('Manage Users') }}
+            </x-responsive-nav-link>
+            @endif
         </div>
 
         <div class="pt-4 pb-1 border-t border-gray-200">

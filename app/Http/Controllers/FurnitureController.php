@@ -2,17 +2,57 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Models\Furniture;
 use App\Models\Comment;
+use App\Models\Furniture;
 use App\Models\Post;
 use App\Models\Testimonial;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\File;
 
 class FurnitureController extends Controller
 {
+    private function isAdmin(): bool
+    {
+        $user = Auth::user();
+        return $user && ((int) $user->id === 1 || !empty($user->is_admin));
+    }
+
+    private function isSuperAdmin(): bool
+    {
+        return (int) Auth::id() === 1;
+    }
+
+    private function ensureAdmin(): void
+    {
+        if (!$this->isAdmin()) {
+            abort(403, 'Unauthorized admin access.');
+        }
+    }
+
+    private function ensureSuperAdmin(): void
+    {
+        if (!$this->isSuperAdmin()) {
+            abort(403, 'Unauthorized Super Admin access.');
+        }
+    }
+
+    private function deleteUploadSafely(string $directory, ?string $filename): void
+    {
+        if (!$filename) {
+            return;
+        }
+
+        $safeName = basename($filename);
+        $basePath = realpath(public_path($directory));
+        $fullPath = realpath(public_path($directory . '/' . $safeName));
+
+        if ($basePath && $fullPath && str_starts_with($fullPath, $basePath . DIRECTORY_SEPARATOR) && is_file($fullPath)) {
+            @unlink($fullPath);
+        }
+    }
+
     /**
      * 1. PUBLIC GALLERY - The Website Homepage
      */
@@ -20,11 +60,11 @@ class FurnitureController extends Controller
     {
         $query = Furniture::with('comments')->where('stock', '>', 0);
 
-        if ($request->has('search')) {
-            $query->where('name', 'like', '%' . $request->search . '%');
+        if ($request->filled('search')) {
+            $query->where('name', 'like', '%' . trim($request->search) . '%');
         }
 
-        if ($request->has('category') && $request->category != 'All') {
+        if ($request->filled('category') && $request->category !== 'All') {
             $query->where('category', $request->category);
         }
 
@@ -46,10 +86,11 @@ class FurnitureController extends Controller
      */
     public function index()
     {
-        // Loaded without .replies to match your database structure
+        $this->ensureAdmin();
+
         $items = Furniture::with('comments')->latest()->get();
         $posts = Post::latest()->get();
-        $testimonials = Testimonial::latest()->get();
+        $testimonials = Testimonial::orderBy('is_approved', 'asc')->latest()->get();
 
         $totalItems = Furniture::count();
         $totalComments = Comment::count();
@@ -65,15 +106,15 @@ class FurnitureController extends Controller
         ));
     }
 
-    /* |--------------------------------------------------------------------------
+    /*
+    |--------------------------------------------------------------------------
     | USER PERMISSIONS
-    |-------------------------------------------------------------------------- */
+    |--------------------------------------------------------------------------
+    */
 
     public function manageUsers()
     {
-        if (Auth::id() !== 1) {
-            return redirect()->route('dashboard')->with('error', 'Unauthorized access.');
-        }
+        $this->ensureSuperAdmin();
 
         $users = User::all();
         return view('admin.users', compact('users'));
@@ -81,12 +122,10 @@ class FurnitureController extends Controller
 
     public function toggleAdmin($id)
     {
-        if (Auth::id() !== 1) {
-            return redirect()->back()->with('error', 'Only the Super Admin can change roles.');
-        }
+        $this->ensureSuperAdmin();
 
         $user = User::findOrFail($id);
-        if ($user->id === 1) {
+        if ((int) $user->id === 1) {
             return redirect()->back()->with('error', 'The Super Admin cannot be demoted.');
         }
 
@@ -96,22 +135,29 @@ class FurnitureController extends Controller
         return redirect()->back()->with('success', 'User role updated for ' . $user->name);
     }
 
-    /* |--------------------------------------------------------------------------
+    /*
+    |--------------------------------------------------------------------------
     | TESTIMONIAL MANAGEMENT
-    |-------------------------------------------------------------------------- */
+    |--------------------------------------------------------------------------
+    */
 
     public function storeTestimonial(Request $request)
     {
+        $request->merge([
+            'customer_name' => $request->input('customer_name', $request->input('name')),
+            'content' => $request->input('content', $request->input('message')),
+        ]);
+
         $request->validate([
-            'customer_name' => Auth::check() ? 'nullable' : 'required|string|max:100',
+            'customer_name' => Auth::check() ? 'nullable|string|max:100' : 'required|string|max:100',
             'rating' => 'required|integer|min:1|max:5',
-            'content' => 'required|string',
+            'content' => 'required|string|max:1500',
         ]);
 
         Testimonial::create([
-            'name' => Auth::check() ? Auth::user()->name : $request->customer_name,
-            'rating' => $request->rating,
-            'message' => $request->content,
+            'name' => Auth::check() ? Auth::user()->name : trim($request->customer_name),
+            'rating' => (int) $request->rating,
+            'message' => trim($request->content),
             'is_approved' => false,
         ]);
 
@@ -120,6 +166,8 @@ class FurnitureController extends Controller
 
     public function approveTestimonial($id)
     {
+        $this->ensureAdmin();
+
         $testimonial = Testimonial::findOrFail($id);
         $testimonial->update(['is_approved' => true]);
 
@@ -128,30 +176,42 @@ class FurnitureController extends Controller
 
     public function destroyTestimonial($id)
     {
+        $this->ensureAdmin();
+
         $testimonial = Testimonial::findOrFail($id);
         $testimonial->delete();
 
         return redirect()->back()->with('success', 'Testimonial removed.');
     }
 
-    /* |--------------------------------------------------------------------------
+    /*
+    |--------------------------------------------------------------------------
     | FURNITURE CRUD
-    |-------------------------------------------------------------------------- */
+    |--------------------------------------------------------------------------
+    */
 
     public function store(Request $request)
     {
+        $this->ensureAdmin();
+
         $request->validate([
-            'name' => 'required',
-            'price' => 'required|numeric',
+            'name' => 'required|string|max:255',
+            'category' => 'nullable|string|max:100',
+            'price' => 'required|numeric|min:0',
             'stock' => 'required|integer|min:0',
-            'image' => 'nullable|image|max:5000',
+            'image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
         ]);
 
-        $data = $request->all();
+        $data = $request->only(['name', 'category', 'price', 'stock']);
+        $data['name'] = trim($data['name']);
 
         if ($request->hasFile('image')) {
-            $imageName = time() . '_img.' . $request->image->getClientOriginalExtension();
-            $request->image->move(public_path('uploads/images'), $imageName);
+            $dir = public_path('uploads/images');
+            File::ensureDirectoryExists($dir);
+
+            $ext = strtolower($request->image->getClientOriginalExtension() ?: 'jpg');
+            $imageName = time() . '_' . uniqid() . '_img.' . $ext;
+            $request->image->move($dir, $imageName);
             $data['image'] = $imageName;
         }
 
@@ -159,24 +219,40 @@ class FurnitureController extends Controller
         return redirect()->route('dashboard')->with('success', 'Item added to inventory!');
     }
 
+    public function edit($id)
+    {
+        $this->ensureAdmin();
+
+        $item = Furniture::findOrFail($id);
+        return view('furniture.edit', compact('item'));
+    }
+
     public function update(Request $request, $id)
     {
+        $this->ensureAdmin();
+
         $item = Furniture::findOrFail($id);
 
         $request->validate([
-            'name' => 'required',
-            'price' => 'required|numeric',
-            'stock' => 'required|integer',
+            'name' => 'required|string|max:255',
+            'category' => 'nullable|string|max:100',
+            'price' => 'required|numeric|min:0',
+            'stock' => 'required|integer|min:0',
+            'image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
         ]);
 
         $data = $request->only(['name', 'category', 'price', 'stock']);
+        $data['name'] = trim($data['name']);
 
         if ($request->hasFile('image')) {
-            if ($item->image && file_exists(public_path('uploads/images/' . $item->image))) {
-                @unlink(public_path('uploads/images/' . $item->image));
-            }
-            $imageName = time() . '_upd.' . $request->image->getClientOriginalExtension();
-            $request->image->move(public_path('uploads/images'), $imageName);
+            $this->deleteUploadSafely('uploads/images', $item->image);
+
+            $dir = public_path('uploads/images');
+            File::ensureDirectoryExists($dir);
+
+            $ext = strtolower($request->image->getClientOriginalExtension() ?: 'jpg');
+            $imageName = time() . '_' . uniqid() . '_upd.' . $ext;
+            $request->image->move($dir, $imageName);
             $data['image'] = $imageName;
         }
 
@@ -184,31 +260,67 @@ class FurnitureController extends Controller
         return redirect()->route('dashboard')->with('success', 'Inventory updated!');
     }
 
+    public function updateStock(Request $request, $id)
+    {
+        $this->ensureAdmin();
+
+        $item = Furniture::findOrFail($id);
+
+        $request->validate([
+            'delta' => 'nullable|integer|min:-100|max:100',
+            'stock' => 'nullable|integer|min:0',
+        ]);
+
+        if ($request->filled('delta')) {
+            $item->stock = max(0, (int) $item->stock + (int) $request->delta);
+        } elseif ($request->filled('stock')) {
+            $item->stock = max(0, (int) $request->stock);
+        }
+
+        $item->save();
+
+        return redirect()->back()->with('success', "Stock updated for {$item->name} ({$item->stock} in stock).");
+    }
+
     public function destroy($id)
     {
+        $this->ensureAdmin();
+
         $item = Furniture::findOrFail($id);
-        if ($item->image) @unlink(public_path('uploads/images/' . $item->image));
+        $this->deleteUploadSafely('uploads/images', $item->image);
         $item->delete();
+
         return redirect()->back()->with('success', 'Item removed permanently.');
     }
 
-    /* |--------------------------------------------------------------------------
+    /*
+    |--------------------------------------------------------------------------
     | BLOG / POST METHODS
-    |-------------------------------------------------------------------------- */
+    |--------------------------------------------------------------------------
+    */
 
     public function storePost(Request $request)
     {
+        $this->ensureAdmin();
+
         $request->validate([
-            'title' => 'required|max:255',
-            'content' => 'required',
-            'image' => 'nullable|image|max:3000',
+            'title' => 'required|string|max:255',
+            'content' => 'required|string|max:5000',
+            'image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:3072',
         ]);
 
-        $data = $request->only(['title', 'content']);
+        $data = [
+            'title' => trim($request->title),
+            'content' => trim($request->content),
+        ];
 
         if ($request->hasFile('image')) {
-            $imageName = time() . '_post.' . $request->image->getClientOriginalExtension();
-            $request->image->move(public_path('uploads/posts'), $imageName);
+            $dir = public_path('uploads/posts');
+            File::ensureDirectoryExists($dir);
+
+            $ext = strtolower($request->image->getClientOriginalExtension() ?: 'jpg');
+            $imageName = time() . '_' . uniqid() . '_post.' . $ext;
+            $request->image->move($dir, $imageName);
             $data['image'] = $imageName;
         }
 
@@ -216,11 +328,47 @@ class FurnitureController extends Controller
         return redirect()->back()->with('success', 'Update posted to homepage!');
     }
 
+    public function updatePost(Request $request, $id)
+    {
+        $this->ensureAdmin();
+
+        $post = Post::findOrFail($id);
+
+        $request->validate([
+            'title' => 'required|string|max:255',
+            'content' => 'required|string|max:5000',
+            'image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:3072',
+        ]);
+
+        $data = [
+            'title' => trim($request->title),
+            'content' => trim($request->content),
+        ];
+
+        if ($request->hasFile('image')) {
+            $this->deleteUploadSafely('uploads/posts', $post->image);
+
+            $dir = public_path('uploads/posts');
+            File::ensureDirectoryExists($dir);
+
+            $ext = strtolower($request->image->getClientOriginalExtension() ?: 'jpg');
+            $imageName = time() . '_' . uniqid() . '_post_upd.' . $ext;
+            $request->image->move($dir, $imageName);
+            $data['image'] = $imageName;
+        }
+
+        $post->update($data);
+        return redirect()->back()->with('success', 'Workshop update saved!');
+    }
+
     public function destroyPost($id)
     {
+        $this->ensureAdmin();
+
         $post = Post::findOrFail($id);
-        if ($post->image) @unlink(public_path('uploads/posts/' . $post->image));
+        $this->deleteUploadSafely('uploads/posts', $post->image);
         $post->delete();
+
         return redirect()->back()->with('success', 'Update removed.');
     }
 }

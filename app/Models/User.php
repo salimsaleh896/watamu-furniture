@@ -21,7 +21,6 @@ class User extends Authenticatable
         'name',
         'email',
         'password',
-        'is_admin', // Added this for your business partner management
     ];
 
     /**
@@ -41,16 +40,22 @@ class User extends Authenticatable
      */
     protected $casts = [
         'email_verified_at' => 'datetime',
-        'password' => 'hashed',
-        'is_admin' => 'boolean', // Casts 0/1 to true/false automatically
+        'is_admin' => 'boolean',
     ];
 
     /**
-     * Helper method to check if user is an admin
-     * Use in Blade like: @if(Auth::user()->isAdmin())
+     * Helper method to check if user is an admin (includes Super Admin id 1).
      */
-    public function isAdmin()
+    public function isAdmin(): bool
     {
-        return $this->is_admin === true;
+        return (int) $this->id === 1 || $this->is_admin === true;
+    }
+
+    /**
+     * Helper method to check if user is the Super Admin.
+     */
+    public function isSuperAdmin(): bool
+    {
+        return (int) $this->id === 1;
     }
 }

@@ -14,6 +14,11 @@ class Testimonial extends Model
         'name',
         'rating',
         'message',
-        'is_approved'
+        'is_approved',
+    ];
+
+    protected $casts = [
+        'rating' => 'integer',
+        'is_approved' => 'boolean',
     ];
 }
